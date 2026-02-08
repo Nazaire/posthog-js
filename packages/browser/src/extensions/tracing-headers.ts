@@ -15,6 +15,7 @@ export class TracingHeaders {
         if (assignableWindow.__PosthogExtensions__?.tracingHeadersPatchFns) {
             // already loaded
             cb()
+            return
         }
 
         assignableWindow.__PosthogExtensions__?.loadExternalDependency?.(this._instance, 'tracing-headers', (err) => {
@@ -25,7 +26,7 @@ export class TracingHeaders {
         })
     }
     public startIfEnabledOrStop() {
-        if (this._instance.config.__add_tracing_headers) {
+        if (this._instance?.config?.__add_tracing_headers) {
             this._loadScript(this._startCapturing)
         } else {
             this._restoreXHRPatch?.()
@@ -37,15 +38,26 @@ export class TracingHeaders {
     }
 
     private _startCapturing = () => {
-        if (isUndefined(this._restoreXHRPatch)) {
-            assignableWindow.__PosthogExtensions__?.tracingHeadersPatchFns?._patchXHR(
+        // Guard against the instance not being fully initialized yet.
+        // When the tracing-headers extension is pre-bundled (e.g. module.full.es),
+        // _startCapturing can run synchronously during init() before the instance
+        // has finished setting up (persistence, distinct_id, etc.). In that case
+        // we skip patching — the headers will not be added until the next page load
+        // when the instance is ready.
+        if (!this._instance?.config) {
+            return
+        }
+
+        const patchFns = assignableWindow.__PosthogExtensions__?.tracingHeadersPatchFns
+        if (isUndefined(this._restoreXHRPatch) && patchFns) {
+            this._restoreXHRPatch = patchFns._patchXHR(
                 this._instance.config.__add_tracing_headers || [],
                 this._instance.get_distinct_id(),
                 this._instance.sessionManager
             )
         }
-        if (isUndefined(this._restoreFetchPatch)) {
-            assignableWindow.__PosthogExtensions__?.tracingHeadersPatchFns?._patchFetch(
+        if (isUndefined(this._restoreFetchPatch) && patchFns) {
+            this._restoreFetchPatch = patchFns._patchFetch(
                 this._instance.config.__add_tracing_headers || [],
                 this._instance.get_distinct_id(),
                 this._instance.sessionManager
